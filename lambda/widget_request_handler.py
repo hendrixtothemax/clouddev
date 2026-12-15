@@ -1,0 +1,55 @@
+from aws_lambda_powertools.utilities.data_classes import (
+    APIGatewayProxyEventV2,
+    event_source,
+)
+from aws_lambda_powertools.utilities.typing import LambdaContext
+
+import logging
+from http import HTTPStatus
+
+import boto3
+
+logger = logging.getLogger("widget_request_handler")
+sqs = boto3.client("sqs")
+
+class BasicResponse:
+    """
+    BasicResponse is a simple class to represent an HTTP response with a status code and an optional reason.
+    """
+    def __init__(
+        self,
+        status_code: HTTPStatus,
+        reason: str | None = None,
+    ) -> None:
+        self.status_code = status_code
+        self.reason = (
+            reason if reason is not None else status_code.phrase
+        )
+
+    def __to_dict__(self) -> dict:
+        return {
+            "statusCode": self.status_code.value,
+            "body": self.reason,
+        }
+
+def post_widget_request(event, context) -> BasicResponse:
+    return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
+
+def update_widget_request(event, context) -> BasicResponse:
+    return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
+
+def delete_widget_request(event, context) -> BasicResponse:
+    return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
+
+@event_source(data_class=APIGatewayProxyEventV2)
+def lambda_handler(event: APIGatewayProxyEventV2, context: LambdaContext) -> dict:
+    method = event.http_method
+    path = event.path
+    path_parameters = event.path_parameters
+    body = event.json_body
+    response = BasicResponse(status_code=HTTPStatus.FORBIDDEN)
+
+    if method == "POST" and path == "/widget":
+        response = post_widget_request(event, context)
+
+    return response.__to_dict__()
