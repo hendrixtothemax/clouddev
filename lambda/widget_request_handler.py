@@ -66,7 +66,15 @@ def post_widget_request(event, context) -> BasicResponse:
 
     body = event.json_body
 
-    send_message_to_sqs(SQS_QUEUE_URL, body)
+    try:
+        send_message_to_sqs(SQS_QUEUE_URL, body)
+        response = BasicResponse(status_code=HTTPStatus.ACCEPTED)
+    except Exception as e:
+        logger.error(f"Error sending message to SQS: {e}")
+        response = BasicResponse(
+            status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
+            reason="Failed to process the request."
+        )
 
     return response
 
