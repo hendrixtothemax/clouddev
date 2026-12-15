@@ -1,0 +1,12 @@
+{
+"widgetId":"c7bf3c63-4a9f-44a6-8c9e-996a69ed4655",
+"owner":"John F. Kennedy",
+"label":"Quote",
+"description":"We choose to go to the Moon in this decade and do the other things, not because they are easy, but because they are hard. -John F. Kennedy",
+"otherAttributes":[
+    {"name":"size","value":"926"},
+    {"name":"height","value":"828"},
+    {"name":"height-unit","value":"cm"},
+    {"name":"length-unit","value":"cm"},
+    {"name":"rating","value":"1.6420901"}]
+}

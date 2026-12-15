@@ -1,5 +1,6 @@
 import logging
 import json
+import uuid
 from http import HTTPStatus
 
 import boto3
@@ -18,9 +19,20 @@ METHOD_TYPES = {
     "DELETE": "delete",
 }
 
-# Fields every request needs, besides "type". consumer.py
+# Fields the handler sets itself, by request type. Every request gets
+# "type" (from the HTTP method) and a new UUID as "requestId". A create also
+# gets a new UUID as "widgetId"; update and delete name an existing widget,
+# so the client sends widgetId for those. A body may not contain these.
+SERVER_FIELDS = {
+    "create": ["type", "requestId", "widgetId"],
+    "update": ["type", "requestId"],
+    "delete": ["type", "requestId"],
+}
+
+# Fields every queued message needs, besides "type". consumer.py
 # (WidgetRequest.from_dict) reads these for create, update and delete alike,
-# so a request without them would be discarded by the consumer.
+# so a request without them would be discarded by the consumer. The client
+# sends owner (and widgetId for update and delete); the handler adds the rest.
 REQUIRED_FIELDS = [
     "requestId",
     "widgetId",
@@ -29,27 +41,36 @@ REQUIRED_FIELDS = [
 
 class BasicResponse:
     """
-    BasicResponse is a simple class to represent an HTTP response with a status code and an optional reason.
+    BasicResponse is a simple class to represent an HTTP response with a
+    status code and a JSON body.
+
+    Pass data for a successful response; its fields become the JSON body.
+    Otherwise the body is {"error": reason}, where reason defaults to the
+    status code's phrase.
     """
     def __init__(
         self,
         status_code: HTTPStatus,
         reason: str | None = None,
+        data: dict | None = None,
     ) -> None:
         self.status_code = status_code
         self.reason = (
             reason if reason is not None else status_code.phrase
         )
+        self.data = data
 
     def __to_dict__(self) -> dict:
+        body = self.data if self.data is not None else {"error": self.reason}
         return {
             "statusCode": self.status_code.value,
-            "body": self.reason,
+            "headers": {"Content-Type": "application/json"},
+            "body": json.dumps(body),
         }
 
-def send_message_to_sqs(queue_url: str, message_body: dict) -> None:
+def send_message_to_sqs(queue_url: str, message_body: dict) -> str:
     """
-    Send a message to the specified SQS queue.
+    Send a message to the specified SQS queue and return its SQS message ID.
     """
     try:
         response = sqs.send_message(
@@ -57,6 +78,7 @@ def send_message_to_sqs(queue_url: str, message_body: dict) -> None:
             MessageBody=json.dumps(message_body)
         )
         logger.info(f"Message sent to SQS: {response['MessageId']}")
+        return response["MessageId"]
     except Exception as e:
         logger.error(f"""==========START=============
                     \nFailed to send message to SQS:
@@ -97,8 +119,9 @@ def queue_widget_request(body: dict) -> BasicResponse:
     """
     Check the required fields, then send the request to the SQS queue.
 
-    Returns 400 if a required field is missing, 202 once the request is
-    queued, or 500 if SQS could not be reached.
+    Returns 400 if a required field is missing, 500 if SQS could not be
+    reached, or 202 once the request is queued, with the requestId,
+    widgetId and SQS messageId in the body.
     """
     missing = missing_required_fields(body)
     if missing:
@@ -112,22 +135,42 @@ def queue_widget_request(body: dict) -> BasicResponse:
         )
 
     try:
-        send_message_to_sqs(SQS_QUEUE_URL, body)
+        message_id = send_message_to_sqs(SQS_QUEUE_URL, body)
     except Exception:
         return BasicResponse(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             reason="Failed to process the request."
         )
 
-    return BasicResponse(status_code=HTTPStatus.ACCEPTED)
+    return BasicResponse(
+        status_code=HTTPStatus.ACCEPTED,
+        data={
+            "requestId": body["requestId"],
+            "widgetId": body["widgetId"],
+            "messageId": message_id,
+        },
+    )
+
+def build_message(body: dict, request_type: str) -> dict:
+    """
+    Build the queued message: the client's body plus the fields the handler
+    sets (see SERVER_FIELDS). Every request gets "type" from the method and
+    a new UUID as "requestId"; a create also gets a new UUID as "widgetId".
+    """
+    message = {"type": request_type, "requestId": str(uuid.uuid4())}
+    if request_type == "create":
+        message["widgetId"] = str(uuid.uuid4())
+    return {**message, **body}
 
 def widget_request_handler(event, context) -> BasicResponse:
     """
     Route requests on /widget to queue_widget_request.
 
     The HTTP method decides the request type (see METHOD_TYPES): POST
-    creates, PUT updates and DELETE deletes. The handler adds "type" to the
-    body from the method, so a body that already has a "type" is rejected.
+    creates, PUT updates and DELETE deletes. The handler adds "type" from
+    the method and a new "requestId", plus a new "widgetId" for POST, so a
+    body that already contains one of those (see SERVER_FIELDS) is
+    rejected.
     """
     method = event.get("httpMethod")
     path = event.get("path")
@@ -153,17 +196,20 @@ def widget_request_handler(event, context) -> BasicResponse:
             reason="Request body must be a JSON object."
         )
 
-    if "type" in body:
-        logger.warning(
-            f"Rejected {method} {path} request {body.get('requestId')}: "
-            f"body contains 'type'"
-        )
+    server_set = SERVER_FIELDS[request_type]
+    sent = [field for field in server_set if field in body]
+    if sent:
+        names = ", ".join(f"'{field}'" for field in sent)
+        logger.warning(f"Rejected {method} {path}: body contains {names}")
         return BasicResponse(
             status_code=HTTPStatus.BAD_REQUEST,
-            reason="Do not send 'type' in the body. It is set from the HTTP method."
+            reason=(
+                f"Do not send {names} in the body of a {method} request. "
+                f"The server sets these fields: {', '.join(server_set)}."
+            )
         )
 
-    return queue_widget_request({"type": request_type, **body})
+    return queue_widget_request(build_message(body, request_type))
 
 def lambda_handler(event, context) -> dict:
 
