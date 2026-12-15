@@ -57,7 +57,7 @@ def widget_request_handler(event, context) -> BasicResponse:
 
     if method == "POST" and path == "/widget":
             req_type = body.get("type")
-            if isinstance(req_type, str) and req_type.lower().strip() in VALID_TYPES:
+            if isinstance(req_type, str) and req_type in VALID_TYPES:
                 response = post_widget_request(event, context, req_type.lower().strip())
             else:
                 response = BasicResponse(
