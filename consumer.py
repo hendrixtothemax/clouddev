@@ -500,11 +500,74 @@ def handle_update_request(
     raise ValueError("No widget storage destination was configured.")
 
 
-def handle_delete_request(request: WidgetRequest) -> None:
-    widget_log.warning(
-        "Delete requests are not implemented yet (request ID: %s).",
-        request.request_id,
-    )
+def handle_delete_request(
+    request: WidgetRequest,
+    *,
+    widget_s3_client: BaseClient | None = None,
+    widget_bucket: str | None = None,
+    dynamodb_table: Any = None,
+) -> bool:
+    """Delete a widget from S3 or DynamoDB.
+
+    Returns True if the widget was deleted, or False if it does not exist.
+    A missing widget is logged as a warning, not an error: with a standard
+    SQS queue a delete can arrive before its create, or a second time.
+    """
+    if widget_bucket is not None:
+        if widget_s3_client is None:
+            raise ValueError("An S3 client is required for S3 widget storage.")
+
+        # S3's delete_object succeeds even when the key does not exist, so
+        # check first to tell a real delete from a missing widget.
+        key = widget_s3_key(request)
+        try:
+            widget_s3_client.head_object(Bucket=widget_bucket, Key=key)
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") in {
+                "NoSuchKey", "404", "NotFound",
+            }:
+                widget_log.warning(
+                    "Delete failed: widget %s does not exist "
+                    "(s3://%s/%s, request ID: %s).",
+                    request.widget_id, widget_bucket, key, request.request_id,
+                )
+                return False
+            raise
+
+        widget_s3_client.delete_object(Bucket=widget_bucket, Key=key)
+        widget_log.info(
+            "Deleted widget in S3: s3://%s/%s (request %s)",
+            widget_bucket, key, request.request_id,
+        )
+        return True
+
+    if dynamodb_table is not None:
+        try:
+            # The condition makes DynamoDB report a missing widget instead
+            # of quietly doing nothing.
+            dynamodb_table.delete_item(
+                Key={"id": request.widget_id},
+                ConditionExpression="attribute_exists(#id)",
+                ExpressionAttributeNames={"#id": "id"},
+            )
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") == (
+                "ConditionalCheckFailedException"
+            ):
+                widget_log.warning(
+                    "Delete failed: widget %s does not exist in DynamoDB "
+                    "(request ID: %s).",
+                    request.widget_id, request.request_id,
+                )
+                return False
+            raise
+        widget_log.info(
+            "Deleted widget in DynamoDB: %s (request %s)",
+            request.widget_id, request.request_id,
+        )
+        return True
+
+    raise ValueError("No widget storage destination was configured.")
 
 
 # Outcome labels, in the order the progress summary lists them.
@@ -512,7 +575,8 @@ OUTCOMES = (
     "created",
     "updated",
     "update failed",
-    "delete not implemented",
+    "deleted",
+    "delete failed",
     "unsupported",
     "error",
 )
@@ -539,8 +603,9 @@ def process_request(
             "update failed"
         )
     if request.request_type == "delete":
-        handle_delete_request(request)
-        return "delete not implemented"
+        return "deleted" if handle_delete_request(request, **storage) else (
+            "delete failed"
+        )
 
     widget_log.warning(
         "Unsupported request type %r (request ID: %s).",

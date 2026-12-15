@@ -56,7 +56,7 @@ To read requests from the SQS queue instead of S3 (use `-rq` or `-rb`, not both)
 python consumer.py -rq https://sqs.us-east-1.amazonaws.com/<account-id>/cs5270-requests -dwt widgets -p clouddev
 ```
 
-The consumer handles Create, Update and Delete requests. It deletes each message from the queue after processing it.
+The consumer handles Create, Update and Delete requests. A Delete removes the widget from Bucket 3 (key `widgets/{owner}/{widgetId}`) or from the DynamoDB table (key `id`). An Update or Delete for a widget that doesn't exist is logged as a warning (`Update failed:` / `Delete failed:`) and counted as `update failed` / `delete failed`, because with a standard queue it can arrive before its Create. It deletes each message from the queue after processing it.
 
 Logs go to the terminal (`-ll DEBUG|INFO|WARNING|ERROR`, default `INFO`), and `consumer.log` always records `DEBUG` and above.
 
