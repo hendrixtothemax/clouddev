@@ -1,9 +1,3 @@
-from aws_lambda_powertools.utilities.data_classes import (
-    APIGatewayProxyEventV2,
-    event_source,
-)
-from aws_lambda_powertools.utilities.typing import LambdaContext
-
 import logging
 import json
 from http import HTTPStatus
@@ -136,8 +130,7 @@ def widget_request_handler(event, context) -> BasicResponse:
 
     return queue_widget_request(body)
 
-@event_source(data_class=APIGatewayProxyEventV2)
-def lambda_handler(event: APIGatewayProxyEventV2, context: LambdaContext) -> dict:
+def lambda_handler(event, context) -> dict:
 
     response = widget_request_handler(event, context)
 
