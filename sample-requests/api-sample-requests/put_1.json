@@ -1,0 +1,12 @@
+{
+"widgetId":"63ab1ce4-b2f7-4ccd-91da-8b7f5f935c54",
+"owner":"Theodore Roosevelt",
+"label":"Quote",
+"description":"In any moment of decision, the best thing you can do is the right thing. The worst thing you can do is nothing. -Theodore Roosevelt",
+"otherAttributes":[
+    {"name":"size","value":"78"},
+    {"name":"height","value":"69"},
+    {"name":"height-unit","value":"mm"},
+    {"name":"length-unit","value":"mm"},
+    {"name":"rating","value":"888"}]
+}

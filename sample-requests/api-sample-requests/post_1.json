@@ -1,0 +1,11 @@
+{
+"owner":"Theodore Roosevelt",
+"label":"Quote",
+"description":"Speak softly and carry a big stick; you will go far. -Theodore Roosevelt",
+"otherAttributes":[
+    {"name":"size","value":"420"},
+    {"name":"height","value":"69"},
+    {"name":"height-unit","value":"cm"},
+    {"name":"length-unit","value":"cm"},
+    {"name":"rating","value":"999"}]
+}
