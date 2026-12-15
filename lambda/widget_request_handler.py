@@ -38,13 +38,13 @@ class BasicResponse:
             "body": self.reason,
         }
 
-def post_widget_request(event, context, req_type: str) -> BasicResponse:
+def post_widget_request(event, context) -> BasicResponse:
     return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
 
-def update_widget_request(event, context, req_type: str) -> BasicResponse:
+def update_widget_request(event, context) -> BasicResponse:
     return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
 
-def delete_widget_request(event, context, req_type: str) -> BasicResponse:
+def delete_widget_request(event, context) -> BasicResponse:
     return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
 
 def widget_request_handler(event, context) -> BasicResponse:
