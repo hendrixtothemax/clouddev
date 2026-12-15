@@ -20,6 +20,15 @@ VALID_TYPES = [
     "delete"
 ]
 
+# Fields every request needs, besides "type". consumer.py
+# (WidgetRequest.from_dict) reads these for create, update and delete alike,
+# so a request without them would be discarded by the consumer.
+REQUIRED_FIELDS = [
+    "requestId",
+    "widgetId",
+    "owner"
+]
+
 class BasicResponse:
     """
     BasicResponse is a simple class to represent an HTTP response with a status code and an optional reason.
@@ -68,59 +77,64 @@ def send_message_to_sqs(queue_url: str, message_body: dict) -> None:
                      \n============END=============""")
         raise
 
-def post_widget_request(event, context) -> BasicResponse:
-    response = BasicResponse(status_code=HTTPStatus.BAD_REQUEST)
+def missing_required_fields(body: dict) -> list[str]:
+    """
+    Return the required fields that are missing from the request body.
 
-    body = event.json_body
+    A field counts as missing if it is absent, not a string, or an empty
+    string. An empty list means the body has every required field.
+    """
+    return [
+        field for field in REQUIRED_FIELDS
+        if not isinstance(body.get(field), str) or not body[field].strip()
+    ]
+
+def queue_widget_request(body: dict) -> BasicResponse:
+    """
+    Check the required fields, then send the request to the SQS queue.
+
+    Returns 400 if a required field is missing, 202 once the request is
+    queued, or 500 if SQS could not be reached.
+    """
+    missing = missing_required_fields(body)
+    if missing:
+        logger.warning(
+            f"Rejected {body.get('type')} request "
+            f"{body.get('requestId')}: missing {', '.join(missing)}"
+        )
+        return BasicResponse(
+            status_code=HTTPStatus.BAD_REQUEST,
+            reason=f"Missing or empty required field(s): {', '.join(missing)}"
+        )
 
     try:
         send_message_to_sqs(SQS_QUEUE_URL, body)
-        response = BasicResponse(status_code=HTTPStatus.ACCEPTED)
-    except Exception as e:
-        response = BasicResponse(
+    except Exception:
+        return BasicResponse(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             reason="Failed to process the request."
         )
 
-    return response
-
-def update_widget_request(event, context) -> BasicResponse:
-    return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
-
-def delete_widget_request(event, context) -> BasicResponse:
-    return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
+    return BasicResponse(status_code=HTTPStatus.ACCEPTED)
 
 def widget_request_handler(event, context) -> BasicResponse:
-    response = BasicResponse(status_code=HTTPStatus.FORBIDDEN)
+    """
+    Route POST /widget to queue_widget_request. Create, update and delete
+    requests are all handled the same way, so the only routing check is
+    that "type" is one of VALID_TYPES.
+    """
+    if event.http_method != "POST" or event.path != "/widget":
+        return BasicResponse(status_code=HTTPStatus.FORBIDDEN)
 
-    method = event.http_method
-    path = event.path
-    path_parameters = event.path_parameters
     body = event.json_body
 
-    if method == "POST" and path == "/widget":
-            req_type = body.get("type")
-            if contains_valid_type(body):
-                if req_type == "update":
-                    response = update_widget_request(event, context)
-                elif req_type == "create":
-                    response = post_widget_request(event, context)
-                elif req_type == "delete":
-                    response = delete_widget_request(event, context)
-                else:
-                    response = BasicResponse(
-                        status_code=HTTPStatus.BAD_REQUEST,
-                        reason=f"""Unexpected Request, something went really wrong.
-                        \nServer did not handle the request as expected.
-                        \nInvalid type: {req_type}. Valid types are: {', '.join(VALID_TYPES)}"""
-                    )
-            else:
-                response = BasicResponse(
-                    status_code=HTTPStatus.BAD_REQUEST,
-                    reason=f"Invalid type: {body.get('type')}. Valid types are: {', '.join(VALID_TYPES)}"
-                )
+    if not contains_valid_type(body):
+        return BasicResponse(
+            status_code=HTTPStatus.BAD_REQUEST,
+            reason=f"Invalid type: {body.get('type')}. Valid types are: {', '.join(VALID_TYPES)}"
+        )
 
-    return response
+    return queue_widget_request(body)
 
 @event_source(data_class=APIGatewayProxyEventV2)
 def lambda_handler(event: APIGatewayProxyEventV2, context: LambdaContext) -> dict:
