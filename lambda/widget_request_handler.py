@@ -58,7 +58,14 @@ def send_message_to_sqs(queue_url: str, message_body: dict) -> None:
         )
         logger.info(f"Message sent to SQS: {response['MessageId']}")
     except Exception as e:
-        logger.error(f"Failed to send message to SQS: {e}")
+        logger.error(f"""==========START=============
+                    \nFailed to send message to SQS:
+                     \n============================
+                     \nQueue URL: {queue_url}
+                     \nMessage Body: {message_body}
+                     \n============================
+                     \n{e}
+                     \n============END=============""")
         raise
 
 def post_widget_request(event, context) -> BasicResponse:
@@ -70,7 +77,6 @@ def post_widget_request(event, context) -> BasicResponse:
         send_message_to_sqs(SQS_QUEUE_URL, body)
         response = BasicResponse(status_code=HTTPStatus.ACCEPTED)
     except Exception as e:
-        logger.error(f"Error sending message to SQS: {e}")
         response = BasicResponse(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             reason="Failed to process the request."
