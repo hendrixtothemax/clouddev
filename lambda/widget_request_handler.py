@@ -59,11 +59,11 @@ def widget_request_handler(event, context) -> BasicResponse:
             req_type = body.get("type")
             if isinstance(req_type, str) and req_type in VALID_TYPES:
                 if req_type == "update":
-                    response = update_widget_request(event, context, req_type.lower().strip())
+                    response = update_widget_request(event, context)
                 elif req_type == "create":
-                    response = post_widget_request(event, context, req_type.lower().strip())
+                    response = post_widget_request(event, context)
                 elif req_type == "delete":
-                    response = delete_widget_request(event, context, req_type.lower().strip())
+                    response = delete_widget_request(event, context)
                 else:
                     response = BasicResponse(
                         status_code=HTTPStatus.BAD_REQUEST,
