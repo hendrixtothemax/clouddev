@@ -181,7 +181,6 @@ Design choices:
 - **The SQS client is a module-level variable (`sqs`).** Unit tests replace it with a fake client, so they run without AWS.
 - **The queue URL is hard-coded for now** in `SQS_QUEUE_URL` (the `cs5270-requests` queue). It could later come from an environment variable instead.
 - **Logging.** Each request logs its method, `requestId`, `type` and outcome to CloudWatch. The log level has to be set in code because the Lambda runtime's default level is `WARNING`.
-- **No Powertools at runtime.** The handler reads the raw event dict (`httpMethod`, `path`, `body`), so the deployment zip contains only `widget_request_handler.py`, and boto3 is already in the Lambda runtime. `aws-lambda-powertools` is a development dependency (`requirements-dev.txt`).
 - **Permissions.** The Lambda execution role (`LabRole`) needs `sqs:SendMessage` on the request queue. API Gateway needs permission to invoke the Lambda function for each method on `/widget`.
 
 ### Deployed resources (us-east-1)
