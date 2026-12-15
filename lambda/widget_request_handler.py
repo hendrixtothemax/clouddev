@@ -58,7 +58,19 @@ def widget_request_handler(event, context) -> BasicResponse:
     if method == "POST" and path == "/widget":
             req_type = body.get("type")
             if isinstance(req_type, str) and req_type in VALID_TYPES:
-                response = post_widget_request(event, context, req_type.lower().strip())
+                if req_type == "update":
+                    response = update_widget_request(event, context, req_type.lower().strip())
+                elif req_type == "create":
+                    response = post_widget_request(event, context, req_type.lower().strip())
+                elif req_type == "delete":
+                    response = delete_widget_request(event, context, req_type.lower().strip())
+                else:
+                    response = BasicResponse(
+                        status_code=HTTPStatus.BAD_REQUEST,
+                        reason=f"""Unexpected Request, something went really wrong.
+                        \nServer did not handle the request as expected.
+                        \nInvalid type: {req_type}. Valid types are: {', '.join(VALID_TYPES)}"""
+                    )
             else:
                 response = BasicResponse(
                     status_code=HTTPStatus.BAD_REQUEST,
