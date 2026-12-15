@@ -71,6 +71,19 @@ def send_message_to_sqs(queue_url: str, message_body: dict) -> None:
                      \n============END=============""")
         raise
 
+def parse_body(raw_body: str | None) -> dict | None:
+    """
+    Decode the request body from an API Gateway REST (v1) event.
+
+    Returns the body as a dict, or None if it is missing, is not valid
+    JSON, or is JSON but not an object.
+    """
+    try:
+        body = json.loads(raw_body or "")
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return body if isinstance(body, dict) else None
+
 def missing_required_fields(body: dict) -> list[str]:
     """
     Return the required fields that are missing from the request body.
@@ -117,10 +130,17 @@ def widget_request_handler(event, context) -> BasicResponse:
     requests are all handled the same way, so the only routing check is
     that "type" is one of VALID_TYPES.
     """
-    if event.http_method != "POST" or event.path != "/widget":
+    if event.get("httpMethod") != "POST" or event.get("path") != "/widget":
         return BasicResponse(status_code=HTTPStatus.FORBIDDEN)
 
-    body = event.json_body
+    body = parse_body(event.get("body"))
+
+    if body is None:
+        logger.warning("Rejected request: body is not a JSON object")
+        return BasicResponse(
+            status_code=HTTPStatus.BAD_REQUEST,
+            reason="Request body must be a JSON object."
+        )
 
     if not contains_valid_type(body):
         return BasicResponse(
