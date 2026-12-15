@@ -1,0 +1,35 @@
+{
+  "resource": "/widget",
+  "path": "/widget",
+  "httpMethod": "DELETE",
+  "headers": {
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  },
+  "multiValueHeaders": {
+    "Accept": [
+      "application/json"
+    ],
+    "Content-Type": [
+      "application/json"
+    ]
+  },
+  "queryStringParameters": null,
+  "multiValueQueryStringParameters": null,
+  "pathParameters": null,
+  "stageVariables": null,
+  "requestContext": {
+    "resourcePath": "/widget",
+    "httpMethod": "DELETE",
+    "path": "/prod/widget",
+    "stage": "prod",
+    "protocol": "HTTP/1.1",
+    "requestId": "console-test-delete",
+    "identity": {
+      "sourceIp": "127.0.0.1",
+      "userAgent": "Lambda console test"
+    }
+  },
+  "body": "{\"widgetId\": \"3aa41f95-201f-4b8e-b4ea-259636717b7e\", \"owner\": \"Mary Matthews\"}",
+  "isBase64Encoded": false
+}

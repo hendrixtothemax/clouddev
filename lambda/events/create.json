@@ -1,0 +1,31 @@
+{
+  "resource": "/widget",
+  "path": "/widget",
+  "httpMethod": "POST",
+  "headers": {
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  },
+  "multiValueHeaders": {
+    "Accept": ["application/json"],
+    "Content-Type": ["application/json"]
+  },
+  "queryStringParameters": null,
+  "multiValueQueryStringParameters": null,
+  "pathParameters": null,
+  "stageVariables": null,
+  "requestContext": {
+    "resourcePath": "/widget",
+    "httpMethod": "POST",
+    "path": "/prod/widget",
+    "stage": "prod",
+    "protocol": "HTTP/1.1",
+    "requestId": "console-test-create",
+    "identity": {
+      "sourceIp": "127.0.0.1",
+      "userAgent": "Lambda console test"
+    }
+  },
+  "body": "{\"owner\": \"Mary Matthews\", \"label\": \"JWJYY\", \"description\": \"Widget created from a Lambda console test event\", \"otherAttributes\": [{\"name\": \"width-unit\", \"value\": \"cm\"}, {\"name\": \"length-unit\", \"value\": \"cm\"}, {\"name\": \"rating\", \"value\": \"2.580677\"}]}",
+  "isBase64Encoded": false
+}
