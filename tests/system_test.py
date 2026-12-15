@@ -42,7 +42,8 @@ DEFAULT_QUEUE_URL = (
 CREATED_RE = re.compile(r"Created widget in (?:DynamoDB|S3)")
 UPDATE_RE = re.compile(r"Updated widget in (?:DynamoDB|S3)|Update failed:")
 UPDATE_FAILED_RE = re.compile(r"Update failed:")
-DELETE_RE = re.compile(r"Delete requests are not implemented")
+DELETE_RE = re.compile(r"Deleted widget in (?:DynamoDB|S3)|Delete failed:")
+DELETE_FAILED_RE = re.compile(r"Delete failed:")
 DELETED_RE = re.compile(r"Deleted request (\S+) from queue\.")
 # Producer log lines, e.g. "Generate a Create request", "Generate an Update request".
 GENERATED_RE = re.compile(r"Generate an? (\w+) request")
@@ -67,6 +68,7 @@ class ScenarioResult:
     warnings: list[str] = field(default_factory=list)
     queue_drained: bool = False
     failed_updates: int = 0
+    failed_deletes: int = 0
 
     @property
     def passed(self) -> bool:
@@ -199,6 +201,7 @@ def collect_results(
         deletes = len(DELETE_RE.findall(log))
         result.handled.update(create=created, update=updates, delete=deletes)
         result.failed_updates += len(UPDATE_FAILED_RE.findall(log))
+        result.failed_deletes += len(DELETE_FAILED_RE.findall(log))
         result.per_consumer.append(created + updates + deletes)
         result.deleted_ids.update(DELETED_RE.findall(log))
 
@@ -237,10 +240,16 @@ def evaluate(scenario: Scenario, result: ScenarioResult) -> None:
     if scenario.consumers > 1 and 0 in result.per_consumer:
         result.failures.append("at least one consumer processed nothing")
 
-    # Updates for widgets that do not exist (yet) are expected; see Step 8.
+    # Updates and deletes for widgets that do not exist (yet) are expected;
+    # see HW7 Step 8.
     if result.failed_updates:
         result.warnings.append(
             f"{result.failed_updates} of {result.handled['update']} updates "
+            "failed because the widget did not exist"
+        )
+    if result.failed_deletes:
+        result.warnings.append(
+            f"{result.failed_deletes} of {result.handled['delete']} deletes "
             "failed because the widget did not exist"
         )
 

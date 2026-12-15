@@ -42,24 +42,29 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run Consumer unit tests")
     parser.add_argument(
         "--suite",
-        choices=("offline", "online", "all"),
+        choices=("offline", "online", "lambda", "all"),
         default="offline",
-        help="Test suite to run (default: offline)",
+        help="Test suite to run (default: offline, which includes lambda)",
     )
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
+    lambda_tests = "test_widget_request_handler.py"
     patterns = {
-        "offline": "test_consumer_offline.py",
-        "online": "test_consumer_online.py",
-        "all": "test_consumer_*.py",
+        "offline": ["test_consumer_offline.py", lambda_tests],
+        "online": ["test_consumer_online.py"],
+        "lambda": [lambda_tests],
+        "all": ["test_consumer_*.py", lambda_tests],
     }
-    suite = unittest.defaultTestLoader.discover(
-        start_dir=str(TESTS_DIR),
-        pattern=patterns[args.suite],
-        top_level_dir=str(PROJECT_ROOT),
+    suite = unittest.TestSuite(
+        unittest.defaultTestLoader.discover(
+            start_dir=str(TESTS_DIR),
+            pattern=pattern,
+            top_level_dir=str(PROJECT_ROOT),
+        )
+        for pattern in patterns[args.suite]
     )
 
     log_path = next_log_path(date.today())

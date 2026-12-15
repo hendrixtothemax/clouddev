@@ -9,6 +9,7 @@ from consumer import (
     WidgetRequest,
     S3RequestReader,
     handle_create_request,
+    handle_delete_request,
     handle_update_request,
     widget_s3_key,
 )
@@ -205,6 +206,68 @@ class ConsumerOnlineTests(unittest.TestCase):
             request, widget_s3_client=self.s3, widget_bucket=self.widget_bucket
         )
         self.assertFalse(updated)
+
+    def make_delete(self, widget_id: str) -> WidgetRequest:
+        return WidgetRequest.from_dict(
+            {
+                "type": "delete",
+                "requestId": f"unit-test-{uuid.uuid4()}",
+                "widgetId": widget_id,
+                "owner": "Unit Test Owner",
+            }
+        )
+
+    def test_delete_widget_in_dynamodb(self) -> None:
+        widget_id = f"unit-test-{uuid.uuid4()}"
+        table = self.dynamodb.Table(self.table_name)
+
+        try:
+            handle_create_request(self.make_request(widget_id), dynamodb_table=table)
+            deleted = handle_delete_request(
+                self.make_delete(widget_id), dynamodb_table=table
+            )
+            self.assertTrue(deleted)
+
+            response = table.get_item(Key={"id": widget_id}, ConsistentRead=True)
+            self.assertNotIn("Item", response)
+        finally:
+            table.delete_item(Key={"id": widget_id})
+
+    def test_delete_missing_widget_in_dynamodb_returns_false(self) -> None:
+        table = self.dynamodb.Table(self.table_name)
+        deleted = handle_delete_request(
+            self.make_delete(f"unit-test-{uuid.uuid4()}"), dynamodb_table=table
+        )
+        self.assertFalse(deleted)
+
+    def test_delete_widget_in_bucket_3(self) -> None:
+        widget_id = f"unit-test-{uuid.uuid4()}"
+        request = self.make_request(widget_id)
+        key = widget_s3_key(request)
+
+        try:
+            handle_create_request(
+                request, widget_s3_client=self.s3, widget_bucket=self.widget_bucket
+            )
+            deleted = handle_delete_request(
+                self.make_delete(widget_id),
+                widget_s3_client=self.s3,
+                widget_bucket=self.widget_bucket,
+            )
+            self.assertTrue(deleted)
+
+            listing = self.s3.list_objects_v2(Bucket=self.widget_bucket, Prefix=key)
+            self.assertEqual(listing.get("KeyCount", 0), 0)
+        finally:
+            self.s3.delete_object(Bucket=self.widget_bucket, Key=key)
+
+    def test_delete_missing_widget_in_bucket_3_returns_false(self) -> None:
+        deleted = handle_delete_request(
+            self.make_delete(f"unit-test-{uuid.uuid4()}"),
+            widget_s3_client=self.s3,
+            widget_bucket=self.widget_bucket,
+        )
+        self.assertFalse(deleted)
 
     def test_read_and_delete_request_from_isolated_s3_bucket(self) -> None:
         bucket = os.environ.get("CONSUMER_TEST_REQUEST_BUCKET")
