@@ -5,12 +5,14 @@ from aws_lambda_powertools.utilities.data_classes import (
 from aws_lambda_powertools.utilities.typing import LambdaContext
 
 import logging
+import json
 from http import HTTPStatus
 
 import boto3
 
 logger = logging.getLogger("widget_request_handler")
 sqs = boto3.client("sqs")
+SQS_QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/264671405801/cs5270-requests"
 
 VALID_TYPES = [
     "create",
@@ -38,8 +40,35 @@ class BasicResponse:
             "body": self.reason,
         }
 
+def contains_valid_type(body: dict) -> bool:
+    """
+    Check if the request body contains a valid type.
+    """
+    req_type = body.get("type")
+    return isinstance(req_type, str) and req_type in VALID_TYPES
+
+def send_message_to_sqs(queue_url: str, message_body: dict) -> None:
+    """
+    Send a message to the specified SQS queue.
+    """
+    try:
+        response = sqs.send_message(
+            QueueUrl=queue_url,
+            MessageBody=json.dumps(message_body)
+        )
+        logger.info(f"Message sent to SQS: {response['MessageId']}")
+    except Exception as e:
+        logger.error(f"Failed to send message to SQS: {e}")
+        raise
+
 def post_widget_request(event, context) -> BasicResponse:
-    return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
+    response = BasicResponse(status_code=HTTPStatus.BAD_REQUEST)
+
+    body = event.json_body
+
+    send_message_to_sqs(SQS_QUEUE_URL, body)
+
+    return response
 
 def update_widget_request(event, context) -> BasicResponse:
     return BasicResponse(status_code=HTTPStatus.NOT_IMPLEMENTED)
@@ -57,7 +86,7 @@ def widget_request_handler(event, context) -> BasicResponse:
 
     if method == "POST" and path == "/widget":
             req_type = body.get("type")
-            if isinstance(req_type, str) and req_type in VALID_TYPES:
+            if contains_valid_type(body):
                 if req_type == "update":
                     response = update_widget_request(event, context)
                 elif req_type == "create":
