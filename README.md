@@ -127,13 +127,17 @@ The body is a JSON Widget Request with the same fields as the files in `sample-r
 | `requestId` | yes | non-empty string, set by the client |
 | `widgetId` | yes | non-empty string |
 | `owner` | yes | letters and spaces only (`[A-Za-z ]+`) |
-| `type` | no | if present, must match the method (`create` for POST, `update` for PUT, `delete` for DELETE) |
+| `type` | **not allowed** | set by the Lambda function from the method. A body that contains `type` is rejected with a 400 |
 | `label`, `description` | no | string |
 | `otherAttributes` | no | list of `{"name": string, "value": string}` |
 
-The Lambda function sets `type` in the queued message from the HTTP method, so the consumer always gets a `type` it accepts. A body whose `type` contradicts the method (for example `"type": "delete"` on a `POST`) is rejected rather than guessed at.
+The Lambda function adds `type` to the queued message based on the HTTP method (`create` for POST, `update` for PUT, `delete` for DELETE). Clients must not send their own `type`: the method is the only way to say what the request does. For example, the `POST` body above is queued as:
 
-`type` uses the short names `create`, `update` and `delete`, not the `WidgetCreateRequest` names in `widgetRequest-schema.json`, because the consumer only accepts the short names (`consumer.py`, `WidgetRequest.from_dict`).
+```json
+{"type": "create", "requestId": "e80fab52-...", "widgetId": "8123f304-...", "owner": "Mary Matthews", ...}
+```
+
+The queued `type` uses the short names `create`, `update` and `delete`, not the `WidgetCreateRequest` names in `widgetRequest-schema.json`, because the consumer only accepts the short names (`consumer.py`, `WidgetRequest.from_dict`).
 
 ### Responses
 
@@ -143,7 +147,7 @@ Every response body from the Lambda function is JSON, with `Content-Type: applic
 |---|---|---|
 | Request queued | `202 Accepted` | `{"requestId": "...", "messageId": "..."}` |
 | Body is missing or not a JSON object | `400 Bad Request` | `{"error": "request body must be a JSON object"}` |
-| Body `type` doesn't match the method | `400 Bad Request` | `{"error": "type '<type>' does not match <METHOD>"}` |
+| Body contains `type` | `400 Bad Request` | `{"error": "Do not send 'type' in the body. It is set from the HTTP method."}` |
 | A required field is missing or invalid | `400 Bad Request` | `{"error": "<reason>"}` |
 | `/widget` with another method (GET, PATCH, ...) | `405 Method Not Allowed` | `{"error": "..."}` |
 | Any other path | `404 Not Found` | `{"error": "..."}` |
@@ -160,10 +164,10 @@ The handler only routes the request and builds the response. The HTTP method dec
 | Function | Job |
 |---|---|
 | `lambda_handler(event, context)` | Entry point. Passes the event to `widget_request_handler` and turns the result into an API Gateway response |
-| `widget_request_handler(event, context)` | Router. Returns 404 for a path other than `/widget` and 405 for a method not in `METHOD_TYPES`. Otherwise it parses the body, checks the `type`, sets `type` from the method, and calls `queue_widget_request` |
+| `widget_request_handler(event, context)` | Router. Returns 404 for a path other than `/widget`, 405 for a method not in `METHOD_TYPES`, and 400 if the body isn't a JSON object or contains `type`. Otherwise it adds `type` from the method and calls `queue_widget_request` |
 | `METHOD_TYPES` | Maps each method to its request type: `{"POST": "create", "PUT": "update", "DELETE": "delete"}` |
+| `WIDGET_PATH` | The one served path, `/widget` |
 | `parse_body(raw_body)` | Decodes the event body. Returns the body as a dict, or `None` if it is missing, not JSON, or not a JSON object |
-| `type_matches_method(body, request_type)` | Checks that the body has no `type`, or a `type` equal to the method's request type |
 | `queue_widget_request(body)` | Checks the required fields, then sends the request to SQS. Returns 400 (missing field), 202 (queued) or 500 (SQS error) |
 | `missing_required_fields(body)` | Returns the names of fields in `REQUIRED_FIELDS` (`requestId`, `widgetId`, `owner`) that are missing, not strings, or blank |
 | `send_message_to_sqs(queue_url, message_body)` | Sends the request to SQS as JSON. Logs and re-raises the error if the send fails |
@@ -173,7 +177,7 @@ All three types need the same fields because `consumer.py` (`WidgetRequest.from_
 
 Design choices:
 
-- **The method decides the type, not the body.** The client can't send a `POST` that the consumer treats as a delete.
+- **The method decides the type, not the body.** Clients can't send `type`, so a `POST` can never be queued as a delete, and there is only one place (`METHOD_TYPES`) that maps requests to types.
 - **The SQS client is a module-level variable (`sqs`).** Unit tests replace it with a fake client, so they run without AWS.
 - **The queue URL is hard-coded for now** in `SQS_QUEUE_URL` (the `cs5270-requests` queue). It could later come from an environment variable instead.
 - **Logging.** Each request logs its method, `requestId`, `type` and outcome to CloudWatch. The log level has to be set in code because the Lambda runtime's default level is `WARNING`.
@@ -185,10 +189,12 @@ Design choices:
 | Resource | Name / ID |
 |---|---|
 | Lambda function | `widget-request-handler` (Python 3.13, handler `widget_request_handler.lambda_handler`, role `LabRole`) |
-| REST API | `widget-request-api` (`5hvnn4rzf8`), resource `/widget` |
+| REST API | `widget-request-api` (`5hvnn4rzf8`), resource `/widget` (ID `lvic8z`) |
+| Methods | `POST`, `PUT` and `DELETE` on `/widget`, no authorization. Each uses a Lambda proxy integration (`AWS_PROXY`) to `widget-request-handler` |
+| Lambda permissions | One invoke permission per method, each limited to that method on `/widget` (`arn:aws:execute-api:us-east-1:264671405801:5hvnn4rzf8/*/<METHOD>/widget`) |
 | Stage | `prod`: `https://5hvnn4rzf8.execute-api.us-east-1.amazonaws.com/prod/widget` |
 
-To deploy a code change, zip only the handler and update the function. The API only needs redeploying when the API itself changes:
+To deploy a code change, zip only the handler and update the function. The API doesn't need redeploying for a code change:
 
 ```bash
 cd lambda && zip -j /tmp/whr.zip widget_request_handler.py && \
@@ -196,9 +202,30 @@ aws lambda update-function-code --function-name widget-request-handler \
   --zip-file fileb:///tmp/whr.zip --profile clouddev
 ```
 
+After changing the API itself (methods, integrations), redeploy it to `prod`:
+
+```bash
+aws apigateway create-deployment --rest-api-id 5hvnn4rzf8 --stage-name prod \
+  --description "<what changed>" --profile clouddev
+```
+
+A new deployment can take about a minute to reach all of API Gateway's servers. Until then, some requests to a new method get `403 {"message": "Missing Authentication Token"}`.
+
+Example requests (replace the IDs and owner with real values):
+
+```bash
+URL=https://5hvnn4rzf8.execute-api.us-east-1.amazonaws.com/prod/widget
+BODY='{"requestId":"<uuid>","widgetId":"<uuid>","owner":"Mary Matthews","label":"ABC"}'
+curl -i -X POST   "$URL" -H 'Content-Type: application/json' -d "$BODY"   # create
+curl -i -X PUT    "$URL" -H 'Content-Type: application/json' -d "$BODY"   # update
+curl -i -X DELETE "$URL" -H 'Content-Type: application/json' -d "$BODY"   # delete
+```
+
+A valid request puts a real message on `cs5270-requests`, and a running consumer will apply it to the widget data.
+
 ### Test events
 
-The API Gateway test events used in the Lambda console (Step 3) are saved in `lambda/events/`: `create.json` (POST), `update.json` (PUT), `delete.json` (DELETE), `bad-json.json` and `type-mismatch.json`.
+The API Gateway test events used in the Lambda console (Step 3) are saved in `lambda/events/`: `create.json` (POST), `update.json` (PUT), `delete.json` (DELETE), `bad-json.json` and `type-in-body.json`.
 
 ## Run tests
 
@@ -206,6 +233,12 @@ Offline tests use the local sample requests and do not call AWS:
 
 ```bash
 python tests/run_unit_tests.py
+```
+
+The offline run includes the Lambda function's tests (`tests/test_widget_request_handler.py`). To run only those:
+
+```bash
+python tests/run_unit_tests.py --suite lambda
 ```
 
 Online tests use the `clouddev` AWS profile and the configured AWS region. They create and remove test widgets in Bucket 3 and DynamoDB. To test S3 request retrieval, provide an empty, dedicated request bucket:

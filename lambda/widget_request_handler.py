@@ -8,11 +8,15 @@ logger = logging.getLogger("widget_request_handler")
 sqs = boto3.client("sqs")
 SQS_QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/264671405801/cs5270-requests"
 
-VALID_TYPES = [
-    "create",
-    "update",
-    "delete"
-]
+WIDGET_PATH = "/widget"
+
+# The HTTP method decides the request type. The handler adds "type" to the
+# queued message from this map; clients may not send their own "type".
+METHOD_TYPES = {
+    "POST": "create",
+    "PUT": "update",
+    "DELETE": "delete",
+}
 
 # Fields every request needs, besides "type". consumer.py
 # (WidgetRequest.from_dict) reads these for create, update and delete alike,
@@ -42,13 +46,6 @@ class BasicResponse:
             "statusCode": self.status_code.value,
             "body": self.reason,
         }
-
-def contains_valid_type(body: dict) -> bool:
-    """
-    Check if the request body contains a valid type.
-    """
-    req_type = body.get("type")
-    return isinstance(req_type, str) and req_type in VALID_TYPES
 
 def send_message_to_sqs(queue_url: str, message_body: dict) -> None:
     """
@@ -126,29 +123,47 @@ def queue_widget_request(body: dict) -> BasicResponse:
 
 def widget_request_handler(event, context) -> BasicResponse:
     """
-    Route POST /widget to queue_widget_request. Create, update and delete
-    requests are all handled the same way, so the only routing check is
-    that "type" is one of VALID_TYPES.
+    Route requests on /widget to queue_widget_request.
+
+    The HTTP method decides the request type (see METHOD_TYPES): POST
+    creates, PUT updates and DELETE deletes. The handler adds "type" to the
+    body from the method, so a body that already has a "type" is rejected.
     """
-    if event.get("httpMethod") != "POST" or event.get("path") != "/widget":
-        return BasicResponse(status_code=HTTPStatus.FORBIDDEN)
+    method = event.get("httpMethod")
+    path = event.get("path")
+
+    if path != WIDGET_PATH:
+        logger.warning(f"Rejected {method} {path}: unknown path")
+        return BasicResponse(status_code=HTTPStatus.NOT_FOUND)
+
+    request_type = METHOD_TYPES.get(method)
+    if request_type is None:
+        logger.warning(f"Rejected {method} {path}: method not allowed")
+        return BasicResponse(
+            status_code=HTTPStatus.METHOD_NOT_ALLOWED,
+            reason=f"Method {method} is not allowed. Use one of: {', '.join(METHOD_TYPES)}"
+        )
 
     body = parse_body(event.get("body"))
 
     if body is None:
-        logger.warning("Rejected request: body is not a JSON object")
+        logger.warning(f"Rejected {method} {path}: body is not a JSON object")
         return BasicResponse(
             status_code=HTTPStatus.BAD_REQUEST,
             reason="Request body must be a JSON object."
         )
 
-    if not contains_valid_type(body):
+    if "type" in body:
+        logger.warning(
+            f"Rejected {method} {path} request {body.get('requestId')}: "
+            f"body contains 'type'"
+        )
         return BasicResponse(
             status_code=HTTPStatus.BAD_REQUEST,
-            reason=f"Invalid type: {body.get('type')}. Valid types are: {', '.join(VALID_TYPES)}"
+            reason="Do not send 'type' in the body. It is set from the HTTP method."
         )
 
-    return queue_widget_request(body)
+    return queue_widget_request({"type": request_type, **body})
 
 def lambda_handler(event, context) -> dict:
 
